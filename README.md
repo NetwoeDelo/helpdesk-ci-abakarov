@@ -1,40 +1,54 @@
 # Helpdesk CI
 
-Учебный сервис регистрации заявок в техническую поддержку. Дисциплина 3253.ДЕВ.F.26О DevOps, КТ 3.
+Учебный IT-сервис регистрации заявок в техническую поддержку с расчётом срока реакции (SLA) по приоритету (`low` — 480 мин, `medium` — 240 мин, `high` — 60 мин, `critical` — 15 мин).
 
-## Инструменты
+* **Студент:** Абакаров Магомед Шарапудинович
+* **Группа:** 3Р2
+* **Репозиторий:** https://github.com/NetwoeDelo/helpdesk-ci-abakarov
 
-Node.js 22 (не ниже 22.13), npm, Git, Docker Desktop с интеграцией Ubuntu/WSL либо Docker Desktop для macOS. Команды выполняются в Bash.
+## Назначение и пример IT-проблемы
+Сервис принимает заявки через REST API (`POST /tickets`), сохраняет их в PostgreSQL и возвращает список заявок (`GET /tickets`), а также проверяет состояние базы (`GET /health`). Пример регистрируемой IT-проблемы: *«Git server unavailable»* с приоритетом `critical` (срок реакции 15 минут).
 
-## Проверки
-
-```
+## Локальные проверки и запуск
+```bash
 npm ci
 npm run lint
 npm test
 docker compose -f compose.test.yaml up -d --wait
 DB_NAME=helpdesk_test DB_PORT=55432 npm run test:integration
 docker compose -f compose.test.yaml down
-```
 
-Интеграционные тесты обращаются к настоящей отдельной БД helpdesk_test. Рабочая база helpdesk не затрагивается.
-
-## Локальный запуск
-
-```
 docker compose up -d --build --wait
 curl -f http://localhost:3000/health
-curl -f -H 'Content-Type: application/json' -d '{"title":"VPN does not connect","priority":"high"}' http://localhost:3000/tickets
+curl -f -H "Content-Type: application/json" -d '{"title":"Git server unavailable","priority":"critical"}' http://localhost:3000/tickets
 curl -f http://localhost:3000/tickets
 docker compose down
 ```
 
-Том helpdesk_data сохраняется. Не используйте down -v. Учебный пароль local_training_only предназначен только для локального стенда и одноразовой БД CI.
+## Архитектура конвейера (CI, Delivery, Deployment)
+* **Continuous Integration (CI):** при каждом `push` и `pull_request` в ветки `main` и `develop` запускается ESLint (`lint`), 8 юнит-тестов и 4 интеграционных теста с настоящим контейнером PostgreSQL (`test`).
+* **Continuous Delivery (CD):** только после успешного слияния в ветку `main` задача `build-and-push` собирает Docker-образ и публикует его в GitHub Container Registry (`ghcr.io`) с тегами полного SHA коммита и `latest`. В PR и в ветке `develop` публикация пропускается (`skipped`).
+* **Continuous Deployment:** автоматический деплой в продакшен не выполняется; доставленный артефакт проверяется вручную запуском скачанного из GHCR образа с флагом `--no-build`.
 
-## Контрольная точка
+## Ссылки на PR, запуски Actions и артефакты релиза 1.0.0
+* **PR #1 (`feature/pipeline` -> `develop`):** https://github.com/NetwoeDelo/helpdesk-ci-abakarov/pull/1
+* **PR #2 (`feature/critical-priority` -> `develop`):** https://github.com/NetwoeDelo/helpdesk-ci-abakarov/pull/2
+* **PR #3 (`release/1.0.0` -> `main`):** https://github.com/NetwoeDelo/helpdesk-ci-abakarov/pull/3
+* **PR #4 (`release/1.0.0` -> `develop`):** https://github.com/NetwoeDelo/helpdesk-ci-abakarov/pull/4
+* **Красный запуск Actions (упавший тест на `critical`):** https://github.com/NetwoeDelo/helpdesk-ci-abakarov/actions/runs/46711869357
+* **Зелёный запуск Actions (успешные 8 unit + 4 integration тестов):** https://github.com/NetwoeDelo/helpdesk-ci-abakarov/actions/runs/46712307002
+* **Пакет GHCR:** ghcr.io/netwoedelo/helpdesk-ci-abakarov
+* **Полный SHA релизного коммита в `main`:** (указан в Git-теге `v1.0.0` и в теге образа GHCR после слияния PR #3)
 
-Выберите стартовый проект и выполните Word-инструкцию: создайте Dockerfile, .dockerignore, .github/workflows/ci-cd.yml; добавьте приоритет critical со сроком реакции 15 минут и тесты; пройдите путь feature -> develop -> release -> main через реальные Pull Request.
-
-В готовом варианте job lint запускает ESLint, test — Jest и настоящие API/SQL-проверки с PostgreSQL. build-and-push публикует образ только после успешных проверок при push в main. При PR и push в develop эта задача пропускается. GITHUB_TOKEN выдаёт GitHub автоматически; создавать PAT для workflow не нужно.
-
-Заполните перед сдачей: ФИО, группа, ссылки на PR, упавший и успешный запуски Actions, полный SHA релизного коммита, адрес образа GHCR. Добавьте в README объяснение CI/Delivery/Deployment и порядок проверки опубликованного образа.
+## Проверка опубликованного образа из GHCR
+```bash
+export APP_IMAGE="ghcr.io/netwoedelo/helpdesk-ci-abakarov:<ПОЛНЫЙ_SHA>"
+docker compose pull app
+docker compose up -d --no-build --wait
+docker compose images
+curl -f http://localhost:3000/health
+curl -f -H "Content-Type: application/json" -d '{"title":"Git server unavailable","priority":"critical"}' http://localhost:3000/tickets
+curl -f http://localhost:3000/tickets
+docker compose down
+unset APP_IMAGE
+```
